@@ -1,14 +1,21 @@
 import SwiftUI
 
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Notifier.requestPermission()
+    }
+}
+
 @main
 struct BrewServicesApp: App {
-    @State private var model = ServicesModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var model = ServicesModel()
 
     var body: some Scene {
         MenuBarExtra {
             ServiceListView(model: model)
         } label: {
-            Image(systemName: "server.rack")
+            Image(systemName: model.menuBarSymbolName)
         }
         .menuBarExtraStyle(.window)
     }

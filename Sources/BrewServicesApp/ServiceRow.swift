@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// 单个服务行:状态点 + 名称 + 状态说明 + 主操作按钮;重启/日志在右键菜单
+/// 单个服务行:状态点 + 名称 + 状态说明 + 主操作按钮;重启/日志/固定在右键菜单
 struct ServiceRow: View {
     let service: BrewService
     let isBusy: Bool
+    let isPinned: Bool
     let onAction: (ServiceAction) -> Void
+    let onTogglePin: () -> Void
     @State private var isHovering = false
     @State private var isPrimaryHovering = false
 
@@ -16,6 +18,11 @@ struct ServiceRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    }
                     Text(service.name)
                         .font(.system(size: 13, weight: .medium, design: .monospaced))
                         .lineLimit(1)
@@ -48,6 +55,9 @@ struct ServiceRow: View {
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         .contextMenu {
+            Button(isPinned ? "取消固定" : "固定到顶部") {
+                onTogglePin()
+            }
             if service.isRunning {
                 Button("重启") { onAction(.restart) }
             }
@@ -73,7 +83,7 @@ struct ServiceRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isPrimaryHovering = $0 }
-        .help(service.isRunning ? "停止(右键菜单:重启 / 日志)" : "启动(右键菜单:日志)")
+        .help(service.isRunning ? "停止(右键菜单:重启 / 日志 / 固定)" : "启动(右键菜单:日志 / 固定)")
     }
 
     private var statusColor: Color {
