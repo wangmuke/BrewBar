@@ -1,13 +1,13 @@
 #!/bin/bash
-# 打包 Brew Services:构建 release -> 组装 .app -> 生成图标 -> 签名 -> 制作 DMG
+# 打包 BrewBar:构建 release -> 组装 .app -> 生成图标 -> 签名 -> 制作 DMG
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP_NAME="BrewServices"
-DISPLAY_NAME="Brew Services"
-BUNDLE_ID="com.muke.brewservices"
+APP_NAME="BrewBar"
+DISPLAY_NAME="BrewBar"
+BUNDLE_ID="com.muke.brewbar"
 VERSION="1.0.0"
-BIN=".build/arm64-apple-macosx/release/BrewServicesApp"
+BIN=".build/arm64-apple-macosx/release/BrewBar"
 APP_DIR="dist/${APP_NAME}.app"
 PYTHON="${PYTHON:-python3}"
 
@@ -28,7 +28,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>${DISPLAY_NAME}</string>
     <key>CFBundleDisplayName</key><string>${DISPLAY_NAME}</string>
     <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
-    <key>CFBundleExecutable</key><string>BrewServicesApp</string>
+    <key>CFBundleExecutable</key><string>BrewBar</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
     <key>CFBundleVersion</key><string>1</string>

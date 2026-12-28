@@ -85,7 +85,7 @@ final class ServicesModel: ObservableObject {
         defer { busyServiceName = nil }
         do {
             try await BrewManager.controlService(service, action: action)
-            Notifier.notify(title: "Brew Services", body: "\(service.name) 已\(action.label)")
+            Notifier.notify(title: "BrewBar", body: "\(service.name) 已\(action.label)")
             await refresh()
         } catch {
             errorMessage = error.localizedDescription

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 Brew Services 应用图标:石墨色圆角底 + 服务器机架横条 + 状态点。
+"""生成 BrewBar 应用图标:石墨色圆角底 + 服务器机架横条 + 状态点。
 
 扁平、单强调色,与菜单栏 server.rack 图标呼应。
 用法: python3 make_icon.py <输出目录(.iconset)>

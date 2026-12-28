@@ -1,7 +1,7 @@
 import XCTest
-@testable import BrewServicesApp
+@testable import BrewBar
 
-final class BrewServicesAppTests: XCTestCase {
+final class BrewBarTests: XCTestCase {
     func testDecodesBrewServicesJSON() throws {
         let json = """
         [

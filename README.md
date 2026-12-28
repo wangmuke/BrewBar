@@ -1,4 +1,4 @@
-# Brew Services
+# BrewBar
 
 macOS 菜单栏工具,管理 Homebrew services 的启动、停止、重启与日志查看。
 
@@ -32,21 +32,21 @@ PYTHON=<python3 路径> bash scripts/package.sh
 
 产物在 `dist/`:
 
-- `BrewServices.app` — 应用包(Ad-Hoc 签名)
-- `BrewServices-1.0.0.dmg` — 安装镜像,内含应用与 Applications 快捷方式
+- `BrewBar.app` — 应用包(Ad-Hoc 签名)
+- `BrewBar-1.0.0.dmg` — 安装镜像,内含应用与 Applications 快捷方式
 
 ## 安装
 
-1. 打开 `dist/BrewServices-1.0.0.dmg`,把 `Brew Services` 拖入 `Applications`
+1. 打开 `dist/BrewBar-1.0.0.dmg`,把 `BrewBar` 拖入 `Applications`
 2. 首次打开:因未做公证,需在应用上右键 → 打开,或执行
-   `xattr -dr com.apple.quarantine /Applications/BrewServices.app`
+   `xattr -dr com.apple.quarantine /Applications/BrewBar.app`
 3. 菜单栏出现服务器机架图标,点击即可管理;在设置菜单中可开启开机自动启动
 
 ## 目录结构
 
 ```
-Sources/BrewServicesApp/
-  BrewServicesApp.swift   # App 入口(MenuBarExtra)
+Sources/BrewBar/
+  BrewBar.swift           # App 入口(MenuBarExtra)
   BrewService.swift       # 服务模型与操作枚举
   BrewManager.swift       # brew 命令执行器(超时/提权/日志)
   ServicesModel.swift     # 界面状态模型
