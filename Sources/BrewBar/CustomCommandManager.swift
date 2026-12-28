@@ -1,0 +1,243 @@
+import AppKit
+import Foundation
+
+/// 自定义启动项定义:用户自定义的命令行
+struct CustomItemDefinition: Codable, Equatable, Sendable {
+    var id: String
+    var name: String
+    var command: String
+    var workdir: String?
+    var autoRestart: Bool
+}
+
+enum CustomError: Error, LocalizedError {
+    case emptyCommand
+    case notFound
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyCommand: return "命令行不能为空"
+        case .notFound: return "自定义启动项不存在"
+        }
+    }
+}
+
+/// 简单 shell 风格分词:支持单/双引号包裹的参数,不支持管道与重定向
+enum ShellTokenizer {
+    static func split(_ input: String) -> [String] {
+        var tokens: [String] = []
+        var current = ""
+        var hasToken = false
+        var quote: Character? = nil
+        for ch in input {
+            if let q = quote {
+                if ch == q {
+                    quote = nil
+                } else {
+                    current.append(ch)
+                }
+            } else if ch == "'" || ch == "\"" {
+                quote = ch
+                hasToken = true
+            } else if ch == " " || ch == "\t" {
+                if hasToken {
+                    tokens.append(current)
+                    current = ""
+                    hasToken = false
+                }
+            } else {
+                current.append(ch)
+                hasToken = true
+            }
+        }
+        if hasToken { tokens.append(current) }
+        return tokens
+    }
+}
+
+/// 自定义命令进程管理器:跟踪子进程、日志文件与自动重启;定义持久化到 Application Support
+actor CustomCommandManager {
+    /// 自动重启次数上限,超过后停止重启并记为错误,避免崩溃循环
+    static let maxRelaunches = 5
+
+    private(set) var definitions: [CustomItemDefinition] = []
+    private var running: [String: Process] = [:]
+    private var lastExitCode: [String: Int] = [:]
+    private var stoppedIntentionally: Set<String> = []
+    private var relaunchCount: [String: Int] = [:]
+    private var didLoad = false
+
+    private let fileManager = FileManager.default
+
+    private var appSupportDir: URL {
+        let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("BrewBar", isDirectory: true)
+    }
+    private var storeURL: URL { appSupportDir.appendingPathComponent("custom-items.json") }
+    private var logDir: URL { appSupportDir.appendingPathComponent("logs", isDirectory: true) }
+
+    func fetch() async throws -> [ManagedItem] {
+        ensureLoaded()
+        return definitions.map { definition in
+            ManagedItem(
+                custom: definition,
+                isRunning: running[definition.id] != nil,
+                lastExitCode: lastExitCode[definition.id]
+            )
+        }
+    }
+
+    func control(_ item: ManagedItem, action: ServiceAction) async throws {
+        ensureLoaded()
+        guard let definition = definitions.first(where: { $0.id == item.id }) else {
+            throw CustomError.notFound
+        }
+        switch action {
+        case .start:
+            try await start(definition)
+        case .stop:
+            await stop(definition.id)
+        case .restart:
+            await stop(definition.id)
+            try await start(definition)
+        }
+    }
+
+    func openLogs(_ item: ManagedItem) async {
+        ensureLogDir()
+        let url = logURL(for: item.name)
+        if !fileManager.fileExists(atPath: url.path) {
+            fileManager.createFile(atPath: url.path, contents: Data())
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    func add(_ definition: CustomItemDefinition) {
+        ensureLoaded()
+        definitions.append(definition)
+        save()
+    }
+
+    func update(_ definition: CustomItemDefinition) {
+        ensureLoaded()
+        guard let index = definitions.firstIndex(where: { $0.id == definition.id }) else { return }
+        definitions[index] = definition
+        save()
+    }
+
+    func delete(id: String) {
+        ensureLoaded()
+        Task { await stop(id) }
+        definitions.removeAll { $0.id == id }
+        save()
+    }
+
+    func definition(id: String) -> CustomItemDefinition? {
+        ensureLoaded()
+        return definitions.first { $0.id == id }
+    }
+
+    // MARK: 私有
+
+    private func ensureLoaded() {
+        guard !didLoad else { return }
+        didLoad = true
+        guard let data = try? Data(contentsOf: storeURL),
+              let decoded = try? JSONDecoder().decode([CustomItemDefinition].self, from: data) else { return }
+        definitions = decoded
+    }
+
+    private func save() {
+        try? fileManager.createDirectory(at: appSupportDir, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(definitions) else { return }
+        try? data.write(to: storeURL, options: .atomic)
+    }
+
+    private func ensureLogDir() {
+        try? fileManager.createDirectory(at: logDir, withIntermediateDirectories: true)
+    }
+
+    private func logURL(for name: String) -> URL {
+        let safe = name.map { ch in
+            ch.isLetter || ch.isNumber || ch == "-" || ch == "_" || ch == "." ? String(ch) : "_"
+        }.joined()
+        return logDir.appendingPathComponent("\(safe).log")
+    }
+
+    private func start(_ definition: CustomItemDefinition) async throws {
+        guard running[definition.id] == nil else { return }
+        let argv = ShellTokenizer.split(definition.command)
+        guard !argv.isEmpty else { throw CustomError.emptyCommand }
+
+        ensureLogDir()
+        let logURL = logURL(for: definition.name)
+        if !fileManager.fileExists(atPath: logURL.path) {
+            fileManager.createFile(atPath: logURL.path, contents: Data())
+        }
+        let handle = try FileHandle(forWritingTo: logURL)
+        handle.seekToEndOfFile()
+
+        let process = Process()
+        // 经 /usr/bin/env 解析 PATH,命令行以参数数组传入,不经过 shell
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = argv
+        if let workdir = definition.workdir, !workdir.isEmpty {
+            process.currentDirectoryURL = URL(fileURLWithPath: workdir)
+        }
+        process.standardOutput = handle
+        process.standardError = handle
+
+        let id = definition.id
+        process.terminationHandler = { [weak self] proc in
+            let code = Int(proc.terminationStatus)
+            Task { await self?.handleExit(id, exitCode: code) }
+        }
+
+        try process.run()
+        running[id] = process
+        lastExitCode[id] = nil
+        stoppedIntentionally.remove(id)
+        relaunchCount[id] = 0
+    }
+
+    /// 手动停止:SIGTERM 后最多等 3 秒优雅退出,否则 SIGKILL;不触发自动重启
+    private func stop(_ id: String) async {
+        stoppedIntentionally.insert(id)
+        guard let process = running[id] else {
+            lastExitCode[id] = nil
+            return
+        }
+        process.terminate()
+        let deadline = Date().addingTimeInterval(3)
+        while running[id] != nil && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        if running[id] != nil {
+            kill(process.processIdentifier, SIGKILL)
+        }
+    }
+
+    /// 进程退出:记录退出码;若开启自动重启且非手动停止,2 秒后重启(有次数上限)
+    private func handleExit(_ id: String, exitCode: Int) {
+        running[id] = nil
+        if stoppedIntentionally.contains(id) {
+            // 手动停止:不记错误码,状态回到已停止
+            lastExitCode[id] = nil
+            return
+        }
+        lastExitCode[id] = exitCode
+        guard let definition = definitions.first(where: { $0.id == id }),
+              definition.autoRestart,
+              !stoppedIntentionally.contains(id) else { return }
+        let count = (relaunchCount[id] ?? 0) + 1
+        relaunchCount[id] = count
+        guard count <= Self.maxRelaunches else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !stoppedIntentionally.contains(id), running[id] == nil,
+                  let definition = definitions.first(where: { $0.id == id }) else { return }
+            try? await start(definition)
+        }
+    }
+}

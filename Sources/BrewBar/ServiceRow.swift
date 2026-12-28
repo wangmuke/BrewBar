@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// 单个服务行:状态点 + 名称 + 状态说明 + 主操作按钮;重启/日志/固定在右键菜单
+/// 单个启动项行:状态点 + 名称 + 说明 + 主操作按钮;更多操作在右键菜单
 struct ServiceRow: View {
-    let service: BrewService
+    let item: ManagedItem
     let isBusy: Bool
     let isPinned: Bool
     let onAction: (ServiceAction) -> Void
     let onTogglePin: () -> Void
+    let onOpenLogs: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
     @State private var isHovering = false
     @State private var isPrimaryHovering = false
 
@@ -23,10 +26,15 @@ struct ServiceRow: View {
                             .font(.system(size: 9))
                             .foregroundStyle(.secondary)
                     }
-                    Text(service.name)
+                    if item.source == .custom {
+                        Image(systemName: "terminal")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(item.name)
                         .font(.system(size: 13, weight: .medium, design: .monospaced))
                         .lineLimit(1)
-                    if service.requiresRoot {
+                    if item.requiresRoot {
                         Text("root")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
@@ -35,9 +43,10 @@ struct ServiceRow: View {
                             .background(Color.secondary.opacity(0.15), in: Capsule())
                     }
                 }
-                Text(service.detailLabel)
+                Text(item.detail)
                     .font(.system(size: 11))
-                    .foregroundStyle(service.isError ? Color.red.opacity(0.85) : Color.secondary)
+                    .foregroundStyle(item.isError ? Color.red.opacity(0.85) : Color.secondary)
+                    .lineLimit(1)
             }
 
             Spacer()
@@ -58,11 +67,14 @@ struct ServiceRow: View {
             Button(isPinned ? "取消固定" : "固定到顶部") {
                 onTogglePin()
             }
-            if service.isRunning {
+            if item.isRunning {
                 Button("重启") { onAction(.restart) }
             }
-            Button("查看日志") {
-                BrewManager.openLog(for: service.name)
+            Button("查看日志") { onOpenLogs() }
+            if item.source == .custom {
+                Divider()
+                Button("编辑…") { onEdit() }
+                Button("删除", role: .destructive) { onDelete() }
             }
         }
     }
@@ -70,11 +82,11 @@ struct ServiceRow: View {
     /// 唯一的主操作按钮:32×32 圆角命中区域,悬停有背景反馈
     private var primaryButton: some View {
         Button {
-            onAction(service.isRunning ? .stop : .start)
+            onAction(item.isRunning ? .stop : .start)
         } label: {
-            Image(systemName: service.isRunning ? "stop.fill" : "play.fill")
+            Image(systemName: item.isRunning ? "stop.fill" : "play.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(service.isRunning ? Color.red.opacity(0.85) : Color.green.opacity(0.85))
+                .foregroundStyle(item.isRunning ? Color.red.opacity(0.85) : Color.green.opacity(0.85))
                 .frame(width: 32, height: 32)
                 .background(
                     isPrimaryHovering ? Color.primary.opacity(0.08) : Color.clear,
@@ -83,13 +95,13 @@ struct ServiceRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isPrimaryHovering = $0 }
-        .help(service.isRunning ? "停止(右键菜单:重启 / 日志 / 固定)" : "启动(右键菜单:日志 / 固定)")
+        .help(item.isRunning ? "停止(右键菜单:重启 / 日志 / 固定)" : "启动(右键菜单:日志 / 固定)")
     }
 
     private var statusColor: Color {
-        switch service.status {
-        case "started": return .green
-        case "error": return .red
+        switch item.status {
+        case .running: return .green
+        case .error: return .red
         default: return Color.secondary.opacity(0.6)
         }
     }

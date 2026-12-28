@@ -1,6 +1,6 @@
 # BrewBar
 
-macOS 菜单栏工具,管理 Homebrew services 的启动、停止、重启与日志查看。
+macOS 菜单栏工具,统一管理 Homebrew services 与自定义命令启动项的启动、停止、重启与日志查看。
 
 ## 功能
 
@@ -8,6 +8,9 @@ macOS 菜单栏工具,管理 Homebrew services 的启动、停止、重启与日
 - 每个服务:状态点(绿=运行中 / 红=错误 / 灰=未启动)、名称、状态说明、root 标记
 - 操作:启动 / 停止 / 重启 / 打开日志;root 服务自动通过系统授权弹窗提权
 - 运行中的服务自动排在前面,其余按名称排序
+- **自定义命令启动项**:底部工具栏 "+" 添加任意命令(名称 / 命令行 / 工作目录 / 退出后自动重启);
+  进程由应用托管,停止 = SIGTERM → 3 秒后 SIGKILL;日志写入 `~/Library/Application Support/BrewBar/logs/`,
+  右键菜单可编辑、删除;brew 缺失时自定义项仍可用
 - 设置菜单:开机自动启动(登录项)、退出
 - 完整状态覆盖:加载中、空列表、brew 缺失、命令失败、操作错误横幅
 
@@ -49,10 +52,14 @@ Sources/BrewBar/
   BrewBar.swift           # App 入口(MenuBarExtra)
   BrewService.swift       # 服务模型与操作枚举
   BrewManager.swift       # brew 命令执行器(超时/提权/日志)
+  ManagedItem.swift       # 统一启动项模型(brew / 自定义共用)
+  ItemProvider.swift      # 数据源协议与 brew/自定义两个实现
+  CustomCommandManager.swift # 自定义命令进程托管(actor:启停/自动重启/日志)
+  CustomItemEditor.swift  # 添加/编辑自定义项的内嵌表单
   ServicesModel.swift     # 界面状态模型
   LoginItem.swift         # 登录项管理
   ServiceListView.swift   # 面板布局与状态页
-  ServiceRow.swift        # 服务行
+  ServiceRow.swift        # 启动项行
 scripts/
   make_icon.py            # 图标生成(Pillow)
   package.sh              # 一键打包 DMG

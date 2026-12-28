@@ -19,13 +19,19 @@ final class BrewBarTests: XCTestCase {
     }
 
     func testSortsRunningFirst() {
-        let services = [
+        let items = [
             BrewService(name: "alpha", status: "none", user: nil, file: nil, exitCode: nil),
             BrewService(name: "zeta", status: "started", user: nil, file: nil, exitCode: nil),
             BrewService(name: "beta", status: "stopped", user: nil, file: nil, exitCode: nil),
         ]
-        let sorted = ServicesModel.sorted(services)
+        let sorted = ServicesModel.sorted(items.map(ManagedItem.init(brew:)))
         XCTAssertEqual(sorted.map(\.name), ["zeta", "alpha", "beta"])
+    }
+
+    func testTokenizerHandlesQuotes() {
+        let argv = ShellTokenizer.split("redis-server '/opt/homebrew/etc/my redis.conf' --port 6379")
+        XCTAssertEqual(argv, ["redis-server", "/opt/homebrew/etc/my redis.conf", "--port", "6379"])
+        XCTAssertEqual(ShellTokenizer.split("  "), [])
     }
 
     func testDetectsRootServices() {

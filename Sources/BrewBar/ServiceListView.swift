@@ -8,12 +8,20 @@ enum FilterKind: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// 菜单栏下拉面板:头部 + 搜索筛选 + 服务列表 + 底部工具栏
+/// 编辑器状态:添加或编辑一个自定义启动项
+struct ItemEditor: Identifiable {
+    var definition: CustomItemDefinition
+    var isAdding: Bool
+    var id: String { definition.id }
+}
+
+/// 菜单栏下拉面板:头部 + 搜索筛选 + 启动项列表 + 底部工具栏
 struct ServiceListView: View {
     @StateObject var model: ServicesModel
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var searchText = ""
     @State private var filter: FilterKind = .all
+    @State private var editor: ItemEditor?
     @AppStorage("autoRefreshOnOpen") private var autoRefreshOnOpen = true
 
     private let panelWidth: CGFloat = 360
@@ -24,7 +32,7 @@ struct ServiceListView: View {
         VStack(spacing: 0) {
             header
             searchAndFilter
-            if let errorMessage = model.errorMessage, !model.services.isEmpty {
+            if let errorMessage = model.errorMessage, !model.items.isEmpty {
                 errorBanner(errorMessage)
             }
             Divider()
@@ -50,7 +58,7 @@ struct ServiceListView: View {
     private var header: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Homebrew 服务")
+                Text("启动项")
                     .font(.system(size: 13, weight: .semibold))
                 Text(subtitle)
                     .font(.system(size: 11))
@@ -76,9 +84,9 @@ struct ServiceListView: View {
     }
 
     private var subtitle: String {
-        if model.brewMissing { return "未找到 Homebrew" }
-        if model.isLoading && model.services.isEmpty { return "正在读取…" }
-        return "\(model.services.count) 个服务 · \(model.runningCount) 个运行中"
+        if model.brewMissing && model.items.isEmpty { return "未找到 Homebrew" }
+        if model.isLoading && model.items.isEmpty { return "正在读取…" }
+        return "\(model.items.count) 个启动项 · \(model.runningCount) 个运行中"
     }
 
     // MARK: 搜索与筛选
@@ -89,7 +97,7 @@ struct ServiceListView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                TextField("搜索服务", text: $searchText)
+                TextField("搜索启动项", text: $searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                 if !searchText.isEmpty {
@@ -120,16 +128,16 @@ struct ServiceListView: View {
         .padding(.vertical, 8)
     }
 
-    /// 搜索 + 筛选后的可见服务
-    private var visibleServices: [BrewService] {
-        model.services.filter { service in
-            let matchesSearch = searchText.isEmpty || service.name.localizedCaseInsensitiveContains(searchText)
+    /// 搜索 + 筛选后的可见启动项
+    private var visibleItems: [ManagedItem] {
+        model.items.filter { item in
+            let matchesSearch = searchText.isEmpty || item.name.localizedCaseInsensitiveContains(searchText)
             let matchesFilter: Bool
             switch filter {
             case .all: matchesFilter = true
-            case .running: matchesFilter = service.isRunning
-            case .stopped: matchesFilter = !service.isRunning && !service.isError
-            case .error: matchesFilter = service.isError
+            case .running: matchesFilter = item.isRunning
+            case .stopped: matchesFilter = !item.isRunning && !item.isError
+            case .error: matchesFilter = item.isError
             }
             return matchesSearch && matchesFilter
         }
@@ -139,47 +147,78 @@ struct ServiceListView: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.brewMissing {
-            statePanel(
-                icon: "exclamationmark.triangle",
-                title: "未找到 Homebrew",
-                hint: "请确认 brew 已安装,或检查 /opt/homebrew/bin/brew"
+        if let editorState = editor {
+            // 内嵌编辑器:避免 sheet 与菜单栏窗口焦点冲突
+            CustomItemEditor(
+                definition: editorState.definition,
+                isAdding: editorState.isAdding,
+                onSave: { saved in
+                    let adding = editorState.isAdding
+                    editor = nil
+                    Task {
+                        if adding {
+                            await model.addCustom(saved)
+                        } else {
+                            await model.updateCustom(saved)
+                        }
+                    }
+                },
+                onCancel: { editor = nil }
             )
-        } else if model.isLoading && model.services.isEmpty {
+        } else if model.isLoading && model.items.isEmpty {
             VStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("正在读取服务状态…")
+                Text("正在读取启动项状态…")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 120)
-        } else if let errorMessage = model.errorMessage, model.services.isEmpty {
+        } else if let errorMessage = model.errorMessage, model.items.isEmpty {
             statePanel(icon: "exclamationmark.triangle", title: "读取失败", hint: errorMessage)
-        } else if model.services.isEmpty {
+        } else if model.brewMissing && model.items.isEmpty {
+            statePanel(
+                icon: "exclamationmark.triangle",
+                title: "未找到 Homebrew",
+                hint: "brew 服务不可用,仍可在右下角添加自定义启动项"
+            )
+        } else if model.items.isEmpty {
             statePanel(
                 icon: "shippingbox",
-                title: "暂无服务",
-                hint: "安装带服务的公式后(如 redis、nginx),这里会显示"
+                title: "暂无启动项",
+                hint: "安装带服务的公式后(如 redis、nginx)会自动出现,也可点右下角 + 添加自定义命令"
             )
-        } else if visibleServices.isEmpty {
-            statePanel(icon: "magnifyingglass", title: "无匹配服务", hint: "调整搜索或筛选条件")
+        } else if visibleItems.isEmpty {
+            statePanel(icon: "magnifyingglass", title: "无匹配启动项", hint: "调整搜索或筛选条件")
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(visibleServices) { service in
+                    ForEach(visibleItems) { item in
                         ServiceRow(
-                            service: service,
-                            isBusy: model.busyServiceName == service.name,
-                            isPinned: model.pinnedNames.contains(service.name),
+                            item: item,
+                            isBusy: model.busyItemID == item.id,
+                            isPinned: model.pinnedIDs.contains(item.id),
                             onAction: { action in
-                                Task { await model.perform(action, on: service) }
+                                Task { await model.perform(action, on: item) }
                             },
                             onTogglePin: {
-                                model.togglePin(service.name)
+                                model.togglePin(item.id)
+                            },
+                            onOpenLogs: {
+                                Task { await model.openLogs(item) }
+                            },
+                            onEdit: {
+                                Task {
+                                    if let definition = await model.customDefinition(id: item.id) {
+                                        editor = ItemEditor(definition: definition, isAdding: false)
+                                    }
+                                }
+                            },
+                            onDelete: {
+                                confirmDelete(item)
                             }
                         )
-                        if service != visibleServices.last {
+                        if item != visibleItems.last {
                             Divider()
                         }
                     }
@@ -189,9 +228,9 @@ struct ServiceListView: View {
         }
     }
 
-    /// 列表高度随可见服务数量精确撑开,超出上限才出现滚动条
+    /// 列表高度随可见启动项数量精确撑开,超出上限才出现滚动条
     private var listHeight: CGFloat {
-        let count = visibleServices.count
+        let count = visibleItems.count
         guard count > 0 else { return 140 }
         let contentHeight = CGFloat(count) * rowHeight + CGFloat(count - 1)
         return min(contentHeight, listMaxHeight)
@@ -243,10 +282,22 @@ struct ServiceListView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            Text("\(model.services.count) 个服务")
+            Text("\(model.items.count) 个启动项")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             Spacer()
+            Button {
+                editor = ItemEditor(
+                    definition: CustomItemDefinition(id: UUID().uuidString, name: "", command: "", workdir: nil, autoRestart: false),
+                    isAdding: true
+                )
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 12))
+            }
+            .buttonStyle(.borderless)
+            .help("添加自定义启动项")
+
             Menu {
                 Button(launchAtLogin ? "关闭自动启动" : "开机自动启动") {
                     do {
@@ -262,7 +313,7 @@ struct ServiceListView: View {
                 Divider()
                 Button("启动全部(当前筛选)") { batch(.start) }
                 Button("停止全部(当前筛选)") { batch(.stop) }
-                    .disabled(visibleServices.isEmpty)
+                    .disabled(visibleItems.isEmpty)
                 Divider()
                 Button("退出") {
                     NSApplication.shared.terminate(nil)
@@ -287,15 +338,27 @@ struct ServiceListView: View {
 
     /// 批量操作前弹窗确认
     private func batch(_ action: ServiceAction) {
-        let targets = visibleServices
+        let targets = visibleItems
         guard !targets.isEmpty else { return }
         let alert = NSAlert()
         alert.messageText = action == .start ? "批量启动" : "批量停止"
-        alert.informativeText = "将对当前筛选中的 \(targets.count) 个服务执行\(action.label)"
+        alert.informativeText = "将对当前筛选中的 \(targets.count) 个启动项执行\(action.label)"
         alert.addButton(withTitle: "继续")
         alert.addButton(withTitle: "取消")
         if alert.runModal() == .alertFirstButtonReturn {
             Task { await model.performBatch(action, on: targets) }
+        }
+    }
+
+    /// 删除自定义启动项前弹窗确认
+    private func confirmDelete(_ item: ManagedItem) {
+        let alert = NSAlert()
+        alert.messageText = "删除启动项"
+        alert.informativeText = "将停止并删除「\(item.name)」,日志文件保留"
+        alert.addButton(withTitle: "删除")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn {
+            Task { await model.deleteCustom(id: item.id) }
         }
     }
 }
