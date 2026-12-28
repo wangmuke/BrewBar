@@ -24,17 +24,10 @@ jobs:
       - name: 构建并打包 DMG
         run: PYTHON=python3 VERSION="$VERSION" bash scripts/package.sh
 
-      - name: 生成源码压缩包
-        run: |
-          git archive --format=zip --prefix="BrewBar-${VERSION}/" \
-            -o "dist/BrewBar-${VERSION}-source.zip" HEAD
-
       - name: 上传 Release 产物
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/BrewBar-${{ env.VERSION }}.dmg
-            dist/BrewBar-${{ env.VERSION }}-source.zip
+          files: dist/BrewBar-${{ env.VERSION }}.dmg
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
