@@ -19,6 +19,26 @@
             "target": "BrewServicesApp",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release BrewServicesApp"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:BrewServicesApp}",
+            "name": "Debug BrewBar",
+            "target": "BrewBar",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug BrewBar"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:BrewServicesApp}",
+            "name": "Release BrewBar",
+            "target": "BrewBar",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release BrewBar"
         }
     ]
 }
