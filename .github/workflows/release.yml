@@ -18,11 +18,13 @@ jobs:
       - name: 从 tag 解析版本号
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
-      - name: 安装 Pillow(图标脚本依赖)
-        run: python3 -m pip install --upgrade Pillow
+      - name: 创建 venv 并安装 Pillow(图标脚本依赖)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade Pillow
 
       - name: 构建并打包 DMG
-        run: PYTHON=python3 VERSION="$VERSION" bash scripts/package.sh
+        run: PYTHON="$PWD/.venv/bin/python" VERSION="$VERSION" bash scripts/package.sh
 
       - name: 上传 Release 产物
         uses: softprops/action-gh-release@v2
