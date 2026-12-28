@@ -1,29 +1,56 @@
+<div align="center">
+
 # BrewBar
 
-macOS 菜单栏工具,统一管理 Homebrew services 与自定义命令启动项的启动、停止、重启与日志查看。
+macOS 菜单栏里的轻量控制台:一屏管理 Homebrew services 与自定义命令的启动、停止、重启与日志。
 
-## 功能
+原生 SwiftUI · 零第三方依赖 · 空闲时几乎零开销
 
-- 菜单栏图标(`server.rack`)下拉面板,列出所有 brew services
-- 每个服务:状态点(绿=运行中 / 红=错误 / 灰=未启动)、名称、状态说明、root 标记
-- 操作:启动 / 停止 / 重启 / 打开日志;root 服务自动通过系统授权弹窗提权
-- 运行中的服务自动排在前面,其余按名称排序
-- **自定义命令启动项**:底部工具栏 "+" 添加任意命令(名称 / 命令行 / 工作目录 / 退出后自动重启);
-  进程由应用托管,停止 = SIGTERM → 3 秒后 SIGKILL;日志写入 `~/Library/Application Support/BrewBar/logs/`,
-  右键菜单可编辑、删除;brew 缺失时自定义项仍可用
-- 设置菜单:开机自动启动(登录项)、退出
-- 完整状态覆盖:加载中、空列表、brew 缺失、命令失败、操作错误横幅
+[![macOS](https://img.shields.io/badge/macOS-13%2B-black?logo=apple&logoColor=white)](#)
+[![Swift](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](#)
+[![第三方依赖](https://img.shields.io/badge/第三方依赖-0-brightgreen)](#)
 
-## 低内存与稳定设计
+<img src="assets/BrewBar.png" alt="BrewBar 面板" width="400">
+
+</div>
+
+## 特性
+
+**服务管理**
+
+- 列出所有 brew services,状态点一眼可读:绿 = 运行中 / 红 = 错误 / 灰 = 未启动
+- 启动 / 停止 / 重启 / 打开日志;root 服务自动走系统授权弹窗提权
+- 运行中的服务自动排在前面
+
+**自定义命令**
+
+- 底部 `+` 添加任意命令:名称 / 命令行 / 工作目录 / 退出后自动重启
+- 进程托管:SIGTERM → 3 秒后 SIGKILL 优雅停止;意外退出自动重启(最多 5 次)
+- 日志落盘到 `~/Library/Application Support/BrewBar/logs/`,右键直接打开;可编辑、删除
+
+**效率与可见性**
+
+- 搜索 + 状态筛选(全部 / 运行中 / 已停止 / 错误)
+- 常用项右键固定置顶;批量启动 / 停止当前筛选结果
+- 服务出错、操作结果主动推送系统通知;菜单栏图标在出错时变为警示三角
+- 面板打开期间可选 10 秒自动刷新,关闭后轮询立即停止
+
+## 设计亮点
 
 - **无常驻轮询**:只在面板打开或手动刷新时调用 `brew services list --json`,空闲时零 CPU / 零额外内存
-- **LSUIElement**:纯菜单栏应用,不占 Dock,不抢焦点
+- **LSUIElement**:纯菜单栏应用,不占 Dock、不抢焦点
 - **命令超时保护**:所有外部进程带超时,超时自动终止,不会挂死
-- **stdout / stderr 分离收集**:brew 的警告不会污染 JSON 解析
-- **无状态执行器**:`BrewManager` 为 Sendable 结构体,适配 Swift 6 严格并发
-- 实测空闲内存约 60 MB(SwiftUI 框架共享内存为主),长期后台运行稳定
+- **Swift 6 严格并发**:执行器与进程管理器均为 Sendable / actor,无数据竞争
+- **实测空闲内存约 60 MB**(SwiftUI 框架共享内存为主),长期后台运行稳定
 
-## 构建与打包
+## 安装
+
+1. 下载 `dist/BrewBar-1.0.0.dmg`,把 `BrewBar` 拖入 `Applications`
+2. 首次打开因未做公证,需在应用上右键 → 打开,或执行:
+   `xattr -dr com.apple.quarantine /Applications/BrewBar.app`
+3. 菜单栏出现服务器机架图标,点击即可管理;设置菜单中可开启开机自动启动
+
+## 从源码构建
 
 ```bash
 # 仅构建
@@ -33,34 +60,25 @@ swift build -c release
 PYTHON=<python3 路径> bash scripts/package.sh
 ```
 
-产物在 `dist/`:
+产物在 `dist/`:`BrewBar.app` 与 `BrewBar-1.0.0.dmg`。
 
-- `BrewBar.app` — 应用包(Ad-Hoc 签名)
-- `BrewBar-1.0.0.dmg` — 安装镜像,内含应用与 Applications 快捷方式
+## 架构
 
-## 安装
-
-1. 打开 `dist/BrewBar-1.0.0.dmg`,把 `BrewBar` 拖入 `Applications`
-2. 首次打开:因未做公证,需在应用上右键 → 打开,或执行
-   `xattr -dr com.apple.quarantine /Applications/BrewBar.app`
-3. 菜单栏出现服务器机架图标,点击即可管理;在设置菜单中可开启开机自动启动
-
-## 目录结构
+所有启动项来源(brew / 自定义命令,以及未来的 docker / pm2)统一抽象为 `ManagedItem` 模型,经 `ItemProvider` 协议接入,行 UI 与操作完全复用。新增数据源只需实现一个 provider,几乎零 UI 成本。
 
 ```
 Sources/BrewBar/
-  BrewBar.swift           # App 入口(MenuBarExtra)
-  BrewService.swift       # 服务模型与操作枚举
-  BrewManager.swift       # brew 命令执行器(超时/提权/日志)
-  ManagedItem.swift       # 统一启动项模型(brew / 自定义共用)
-  ItemProvider.swift      # 数据源协议与 brew/自定义两个实现
-  CustomCommandManager.swift # 自定义命令进程托管(actor:启停/自动重启/日志)
-  CustomItemEditor.swift  # 添加/编辑自定义项的内嵌表单
-  ServicesModel.swift     # 界面状态模型
-  LoginItem.swift         # 登录项管理
-  ServiceListView.swift   # 面板布局与状态页
-  ServiceRow.swift        # 启动项行
+  BrewBar.swift              # App 入口(MenuBarExtra)
+  ManagedItem.swift          # 统一启动项模型
+  ItemProvider.swift         # 数据源协议与 brew/自定义实现
+  BrewManager.swift          # brew 命令执行器(超时/提权/日志)
+  CustomCommandManager.swift # 自定义命令进程托管(actor)
+  CustomItemEditor.swift     # 添加/编辑自定义项的内嵌表单
+  ServicesModel.swift        # 界面状态模型
+  ServiceListView.swift      # 面板布局与状态页
+  ServiceRow.swift           # 启动项行
+  LoginItem.swift            # 登录项管理
 scripts/
-  make_icon.py            # 图标生成(Pillow)
-  package.sh              # 一键打包 DMG
+  make_icon.py               # 图标生成(Pillow)
+  package.sh                 # 一键打包 DMG
 ```
