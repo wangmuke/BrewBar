@@ -96,12 +96,18 @@ struct CustomItemEditor: View {
             .opacity(0.5)
     }
 
+    /// 开关行:说明在左、开关在右,左右对齐
     private func switchRow(_ label: String, _ binding: Binding<Bool>) -> some View {
-        Toggle(label, isOn: binding)
-            .toggleStyle(.switch)
-            .font(.system(size: 12))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+            Spacer()
+            Toggle("", isOn: binding)
+                .labelsHidden()
+                .toggleStyle(.switch)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {

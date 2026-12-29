@@ -32,7 +32,10 @@ struct ServiceListView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            searchAndFilter
+            // 添加/设置页面不显示搜索与筛选
+            if editor == nil && !showSettings {
+                searchAndFilter
+            }
             if let errorMessage = model.errorMessage, !model.items.isEmpty {
                 errorBanner(errorMessage)
             }
@@ -400,12 +403,6 @@ struct ServiceListView: View {
                     }
                 }
 
-                groupLabel("批量操作")
-                HStack(spacing: 8) {
-                    ActionTile(icon: "play.fill", label: "启动全部", tint: UI.accentGreen) { batch(.start) }
-                    ActionTile(icon: "stop.fill", label: "停止全部", tint: UI.accentRed) { batch(.stop) }
-                }
-
                 Button {
                     showSettings = false
                 } label: {
@@ -435,12 +432,18 @@ struct ServiceListView: View {
             .opacity(0.5)
     }
 
+    /// 开关行:说明在左、开关在右,左右对齐
     private func switchRow(_ label: String, _ binding: Binding<Bool>) -> some View {
-        Toggle(label, isOn: binding)
-            .toggleStyle(.switch)
-            .font(.system(size: 12))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+            Spacer()
+            Toggle("", isOn: binding)
+                .labelsHidden()
+                .toggleStyle(.switch)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     /// 开机自启需调用 LoginItem,用自定义 Binding 包装
@@ -468,29 +471,12 @@ struct ServiceListView: View {
                     isAdding: true
                 )
             }
-            ActionTile(icon: "gearshape", label: "设置", tint: showSettings ? Color.accentColor : Color.secondary) {
-                showSettings.toggle()
-            }
             ActionTile(icon: "power", label: "退出", tint: UI.accentRed) {
                 NSApplication.shared.terminate(nil)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-    }
-
-    /// 批量操作前弹窗确认
-    private func batch(_ action: ServiceAction) {
-        let targets = visibleItems
-        guard !targets.isEmpty else { return }
-        let alert = NSAlert()
-        alert.messageText = action == .start ? "批量启动" : "批量停止"
-        alert.informativeText = "将对当前筛选中的 \(targets.count) 个启动项执行\(action.label)"
-        alert.addButton(withTitle: "继续")
-        alert.addButton(withTitle: "取消")
-        if alert.runModal() == .alertFirstButtonReturn {
-            Task { await model.performBatch(action, on: targets) }
-        }
     }
 
     /// 删除自定义启动项前弹窗确认
