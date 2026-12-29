@@ -22,7 +22,11 @@ struct BrewBar: App {
         MenuBarExtra {
             ServiceListView(model: model)
         } label: {
-            Image(systemName: model.menuBarSymbolName)
+            if model.menuBarShowsAlert {
+                Image(systemName: "exclamationmark.triangle.fill")
+            } else {
+                Image(nsImage: BrewBarIcon.menuBarImage)
+            }
         }
         .menuBarExtraStyle(.window)
     }
