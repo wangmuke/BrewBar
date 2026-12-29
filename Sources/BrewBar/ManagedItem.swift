@@ -5,8 +5,6 @@ struct ManagedItem: Identifiable, Equatable {
     enum Source: String {
         case brew
         case custom
-        case launchd
-        case docker
     }
 
     enum Status: String {
@@ -24,8 +22,6 @@ struct ManagedItem: Identifiable, Equatable {
     let requiresRoot: Bool
     /// brew 来源专用:保留原始记录,控制时无需重新查询
     let brew: BrewService?
-    /// launchd / docker 来源专用:控制所需的引用(launchd 为 plist 路径,docker 为容器名)
-    let ref: String?
 
     var isRunning: Bool { status == .running }
     var isError: Bool { status == .error }
@@ -38,7 +34,6 @@ extension ManagedItem {
         source = .brew
         requiresRoot = service.requiresRoot
         brew = service
-        ref = nil
         detail = service.detailLabel
         switch service.status {
         case "started": status = .running
@@ -54,7 +49,6 @@ extension ManagedItem {
         source = .custom
         requiresRoot = false
         brew = nil
-        ref = nil
         if isRunning {
             status = .running
             detail = definition.command
@@ -65,27 +59,5 @@ extension ManagedItem {
             status = .stopped
             detail = definition.command
         }
-    }
-
-    init(launchd service: LaunchdService) {
-        id = "launchd:\(service.label)"
-        name = service.label
-        source = .launchd
-        requiresRoot = service.requiresRoot
-        brew = nil
-        ref = service.path
-        detail = service.requiresRoot ? "系统守护 · \(service.domain)" : "用户代理 · \(service.domain)"
-        status = service.running ? .running : .stopped
-    }
-
-    init(docker container: DockerContainer) {
-        id = "docker:\(container.name)"
-        name = container.name
-        source = .docker
-        requiresRoot = false
-        brew = nil
-        ref = container.name
-        detail = "\(container.image) · \(container.status)"
-        status = container.state == "running" ? .running : .stopped
     }
 }
