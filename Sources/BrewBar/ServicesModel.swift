@@ -22,8 +22,10 @@ final class ServicesModel: ObservableObject {
     var runningCount: Int { items.filter { $0.isRunning }.count }
     var hasError: Bool { items.contains { $0.isError } }
 
-    /// 菜单栏图标:出错或 brew 缺失时显示警示三角,否则显示品牌字标(BrewBarIcon)
-    var menuBarShowsAlert: Bool { brewMissing || hasError }
+    /// 菜单栏图标:出错或 brew 缺失时显示警示三角,否则机架
+    var menuBarSymbolName: String {
+        (brewMissing || hasError) ? "exclamationmark.triangle.fill" : "server.rack"
+    }
 
     init() {
         let defaults = UserDefaults.standard
