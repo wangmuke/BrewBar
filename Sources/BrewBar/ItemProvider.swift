@@ -46,3 +46,61 @@ struct CustomProvider: ItemProvider {
         await manager.openLogs(item)
     }
 }
+
+/// launchd 数据源:LaunchAgents / LaunchDaemons plist
+struct LaunchdProvider: ItemProvider {
+    var source: ManagedItem.Source { .launchd }
+
+    func fetch() async throws -> [ManagedItem] {
+        try await LaunchdManager.fetchServices().map(ManagedItem.init(launchd:))
+    }
+
+    func control(_ item: ManagedItem, action: ServiceAction) async throws {
+        guard let path = item.ref else {
+            throw BrewError.commandFailed("launchd 服务记录缺失")
+        }
+        let service = LaunchdService(
+            label: item.name,
+            path: path,
+            domain: item.requiresRoot ? "system" : "gui",
+            requiresRoot: item.requiresRoot,
+            running: item.isRunning,
+            stdOut: nil,
+            stdErr: nil
+        )
+        try await LaunchdManager.controlService(service, action: action)
+    }
+
+    func openLogs(_ item: ManagedItem) async {
+        guard let path = item.ref else { return }
+        let service = LaunchdService(
+            label: item.name, path: path,
+            domain: item.requiresRoot ? "system" : "gui",
+            requiresRoot: item.requiresRoot, running: item.isRunning,
+            stdOut: nil, stdErr: nil
+        )
+        LaunchdManager.openLog(for: service)
+    }
+}
+
+/// Docker 数据源:容器启停与日志
+struct DockerProvider: ItemProvider {
+    var source: ManagedItem.Source { .docker }
+
+    func fetch() async throws -> [ManagedItem] {
+        try await DockerManager.fetchContainers().map(ManagedItem.init(docker:))
+    }
+
+    func control(_ item: ManagedItem, action: ServiceAction) async throws {
+        guard let name = item.ref else {
+            throw BrewError.commandFailed("docker 容器记录缺失")
+        }
+        let container = DockerContainer(name: name, image: "", state: "", status: "")
+        try await DockerManager.controlContainer(container, action: action)
+    }
+
+    func openLogs(_ item: ManagedItem) async {
+        guard let name = item.ref else { return }
+        await DockerManager.openLogs(for: DockerContainer(name: name, image: "", state: "", status: ""))
+    }
+}

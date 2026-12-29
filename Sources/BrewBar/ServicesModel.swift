@@ -14,6 +14,8 @@ final class ServicesModel: ObservableObject {
     private let brewProvider = BrewProvider()
     private let customManager = CustomCommandManager()
     private var customProvider: CustomProvider { CustomProvider(manager: customManager) }
+    private let launchdProvider = LaunchdProvider()
+    private let dockerProvider = DockerProvider()
 
     private var pollTask: Task<Void, Never>?
     private var knownErrorIDs: Set<String> = []
@@ -64,18 +66,25 @@ final class ServicesModel: ObservableObject {
         defer { isLoading = false }
         async let brewFetch = brewProvider.fetch()
         async let customFetch = customProvider.fetch()
+        async let launchdFetch = launchdProvider.fetch()
+        async let dockerFetch = dockerProvider.fetch()
         do {
             let brewItems = try await brewFetch
             let customItems = try await customFetch
+            // launchd / docker 失败不阻塞整体刷新(容错)
+            let launchdItems = (try? await launchdFetch) ?? []
+            let dockerItems = (try? await dockerFetch) ?? []
             brewMissing = false
             errorMessage = nil
-            items = Self.sorted(brewItems + customItems, pinned: pinnedIDs)
+            items = Self.sorted(brewItems + launchdItems + dockerItems + customItems, pinned: pinnedIDs)
             notifyNewErrors(items)
         } catch BrewError.brewNotFound {
-            // brew 缺失时自定义启动项仍可用
+            // brew 缺失时其余来源仍可用
             brewMissing = true
             let customItems = (try? await customFetch) ?? []
-            items = Self.sorted(customItems, pinned: pinnedIDs)
+            let launchdItems = (try? await launchdFetch) ?? []
+            let dockerItems = (try? await dockerFetch) ?? []
+            items = Self.sorted(launchdItems + dockerItems + customItems, pinned: pinnedIDs)
             notifyNewErrors(items)
         } catch {
             errorMessage = error.localizedDescription
@@ -157,6 +166,8 @@ final class ServicesModel: ObservableObject {
         switch source {
         case .brew: return brewProvider
         case .custom: return customProvider
+        case .launchd: return launchdProvider
+        case .docker: return dockerProvider
         }
     }
 

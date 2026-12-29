@@ -26,11 +26,9 @@ struct ServiceRow: View {
                             .font(.system(size: 9))
                             .foregroundStyle(.secondary)
                     }
-                    if item.source == .custom {
-                        Image(systemName: "terminal")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                    }
+                    Image(systemName: sourceSymbol)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
                     Text(item.name)
                         .font(.system(size: 13, weight: .medium, design: .monospaced))
                         .lineLimit(1)
@@ -96,6 +94,16 @@ struct ServiceRow: View {
         .buttonStyle(.plain)
         .onHover { isPrimaryHovering = $0 }
         .help(item.isRunning ? "停止(右键菜单:重启 / 日志 / 固定)" : "启动(右键菜单:日志 / 固定)")
+    }
+
+    /// 来源徽章:brew 机架 / 自定义终端 / launchd 芯片 / docker 立方
+    private var sourceSymbol: String {
+        switch item.source {
+        case .brew: return "server.rack"
+        case .custom: return "terminal"
+        case .launchd: return "cpu"
+        case .docker: return "cube"
+        }
     }
 
     private var statusColor: Color {
