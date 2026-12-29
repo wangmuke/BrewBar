@@ -23,7 +23,7 @@ struct ServiceListView: View {
     @State private var filter: FilterKind = .all
     @State private var editor: ItemEditor?
     @AppStorage("autoRefreshOnOpen") private var autoRefreshOnOpen = true
-    @AppStorage("autoStartCustomOnLaunch") private var autoStartCustomOnLaunch = false
+    @AppStorage("autoStartCustomOnLaunch") private var autoStartCustomOnLaunch = true
 
     private let panelWidth: CGFloat = 360
     private let rowHeight: CGFloat = 48

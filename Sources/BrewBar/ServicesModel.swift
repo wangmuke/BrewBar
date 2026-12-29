@@ -35,8 +35,10 @@ final class ServicesModel: ObservableObject {
             defaults.removeObject(forKey: "pinnedServices")
         }
         pinnedIDs = Set(defaults.stringArray(forKey: "pinnedItems") ?? [])
-        // 全局开关开启时,应用启动自动拉起自启的自定义服务
-        if defaults.bool(forKey: "autoStartCustomOnLaunch") {
+        // 全局开关默认开启(未设置视为 true),单项勾选 autoStart 即生效;
+        // 全局只作总闸,用户可显式关闭以停用所有自启
+        let autoStartEnabled = defaults.object(forKey: "autoStartCustomOnLaunch") as? Bool ?? true
+        if autoStartEnabled {
             Task { await customManager.startAutoStartItems() }
         }
     }
