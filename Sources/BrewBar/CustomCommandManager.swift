@@ -8,6 +8,32 @@ struct CustomItemDefinition: Codable, Equatable, Sendable {
     var command: String
     var workdir: String?
     var autoRestart: Bool
+    /// 应用启动时自动运行该服务
+    var autoStart: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, command, workdir, autoRestart, autoStart
+    }
+
+    init(id: String, name: String, command: String, workdir: String?, autoRestart: Bool, autoStart: Bool = false) {
+        self.id = id
+        self.name = name
+        self.command = command
+        self.workdir = workdir
+        self.autoRestart = autoRestart
+        self.autoStart = autoStart
+    }
+
+    /// 兼容旧版存档:缺失字段取默认值
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        command = try c.decode(String.self, forKey: .command)
+        workdir = try c.decodeIfPresent(String.self, forKey: .workdir)
+        autoRestart = try c.decodeIfPresent(Bool.self, forKey: .autoRestart) ?? false
+        autoStart = try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? false
+    }
 }
 
 enum CustomError: Error, LocalizedError {
@@ -66,6 +92,10 @@ actor CustomCommandManager {
     private var stoppedIntentionally: Set<String> = []
     private var relaunchCount: [String: Int] = [:]
     private var didLoad = false
+    /// 应用重启后接管的孤儿进程(id → pid)
+    private var adopted: [String: pid_t] = [:]
+    /// 持久化的运行中进程 pid(id → pid),用于重启后状态恢复
+    private var runningPids: [String: Int] = [:]
     /// 每个运行中进程的日志句柄,退出时关闭,避免文件描述符泄漏
     private var logHandles: [String: FileHandle] = [:]
     /// 日志轮转阈值:超过 10MB 时归档为 .log.1 并新开文件
@@ -79,6 +109,7 @@ actor CustomCommandManager {
         return base.appendingPathComponent("BrewBar", isDirectory: true)
     }
     private var storeURL: URL { appSupportDir.appendingPathComponent("custom-items.json") }
+    private var runningPidsURL: URL { appSupportDir.appendingPathComponent("running-pids.json") }
     private var logDir: URL { appSupportDir.appendingPathComponent("logs", isDirectory: true) }
 
     func fetch() async throws -> [ManagedItem] {
@@ -86,9 +117,17 @@ actor CustomCommandManager {
         return definitions.map { definition in
             ManagedItem(
                 custom: definition,
-                isRunning: running[definition.id] != nil,
+                isRunning: isRunning(definition.id),
                 lastExitCode: lastExitCode[definition.id]
             )
+        }
+    }
+
+    /// 应用启动时自动运行所有 autoStart 服务
+    func startAutoStartItems() async {
+        ensureLoaded()
+        for definition in definitions where definition.autoStart {
+            try? await start(definition)
         }
     }
 
@@ -147,9 +186,48 @@ actor CustomCommandManager {
     private func ensureLoaded() {
         guard !didLoad else { return }
         didLoad = true
-        guard let data = try? Data(contentsOf: storeURL),
-              let decoded = try? JSONDecoder().decode([CustomItemDefinition].self, from: data) else { return }
-        definitions = decoded
+        if let data = try? Data(contentsOf: storeURL),
+           let decoded = try? JSONDecoder().decode([CustomItemDefinition].self, from: data) {
+            definitions = decoded
+        }
+        loadRunningPids()
+        reattach()
+    }
+
+    private func loadRunningPids() {
+        guard let data = try? Data(contentsOf: runningPidsURL),
+              let decoded = try? JSONDecoder().decode([String: Int].self, from: data) else { return }
+        runningPids = decoded
+    }
+
+    private func saveRunningPids() {
+        guard let data = try? JSONEncoder().encode(runningPids) else { return }
+        try? data.write(to: runningPidsURL, options: .atomic)
+    }
+
+    /// 应用重启后,检测上次运行遗留的进程是否存活并接管
+    private func reattach() {
+        var valid: [String: Int] = [:]
+        for definition in definitions {
+            if let pid = runningPids[definition.id], kill(pid_t(pid), 0) == 0 {
+                adopted[definition.id] = pid_t(pid)
+                valid[definition.id] = pid
+            }
+        }
+        runningPids = valid
+        saveRunningPids()
+    }
+
+    /// 是否运行中:本应用拉起的进程,或接管的存活孤儿进程
+    private func isRunning(_ id: String) -> Bool {
+        if running[id] != nil { return true }
+        if let pid = adopted[id] {
+            if kill(pid, 0) == 0 { return true }
+            adopted[id] = nil
+            runningPids[id] = nil
+            saveRunningPids()
+        }
+        return false
     }
 
     private func save() {
@@ -170,7 +248,7 @@ actor CustomCommandManager {
     }
 
     private func start(_ definition: CustomItemDefinition) async throws {
-        guard running[definition.id] == nil else { return }
+        guard !isRunning(definition.id) else { return }
         let argv = ShellTokenizer.split(definition.command)
         guard !argv.isEmpty else { throw CustomError.emptyCommand }
 
@@ -199,6 +277,8 @@ actor CustomCommandManager {
 
         try process.run()
         running[id] = process
+        runningPids[id] = Int(process.processIdentifier)
+        saveRunningPids()
         lastExitCode[id] = nil
         stoppedIntentionally.remove(id)
         relaunchCount[id] = 0
@@ -207,6 +287,22 @@ actor CustomCommandManager {
     /// 手动停止:SIGTERM 后最多等 3 秒优雅退出,否则 SIGKILL;不触发自动重启
     private func stop(_ id: String) async {
         stoppedIntentionally.insert(id)
+        // 接管的孤儿进程:直接按 pid 停止
+        if running[id] == nil, let pid = adopted[id] {
+            kill(pid, SIGTERM)
+            let deadline = Date().addingTimeInterval(3)
+            while kill(pid, 0) == 0 && Date() < deadline {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            if kill(pid, 0) == 0 {
+                kill(pid, SIGKILL)
+            }
+            adopted[id] = nil
+            runningPids[id] = nil
+            saveRunningPids()
+            lastExitCode[id] = nil
+            return
+        }
         guard let process = running[id] else {
             lastExitCode[id] = nil
             return
@@ -224,6 +320,8 @@ actor CustomCommandManager {
     /// 进程退出:记录退出码;若开启自动重启且非手动停止,2 秒后重启(有次数上限)
     private func handleExit(_ id: String, exitCode: Int) {
         running[id] = nil
+        runningPids[id] = nil
+        saveRunningPids()
         logHandles[id]?.closeFile()
         logHandles[id] = nil
         if stoppedIntentionally.contains(id) {

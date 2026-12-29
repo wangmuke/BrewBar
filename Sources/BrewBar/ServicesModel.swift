@@ -35,6 +35,10 @@ final class ServicesModel: ObservableObject {
             defaults.removeObject(forKey: "pinnedServices")
         }
         pinnedIDs = Set(defaults.stringArray(forKey: "pinnedItems") ?? [])
+        // 全局开关开启时,应用启动自动拉起自启的自定义服务
+        if defaults.bool(forKey: "autoStartCustomOnLaunch") {
+            Task { await customManager.startAutoStartItems() }
+        }
     }
 
     func dismissError() { errorMessage = nil }

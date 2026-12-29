@@ -11,6 +11,7 @@ struct CustomItemEditor: View {
     @State private var command: String
     @State private var workdir: String
     @State private var autoRestart: Bool
+    @State private var autoStart: Bool
 
     init(
         definition: CustomItemDefinition,
@@ -26,6 +27,7 @@ struct CustomItemEditor: View {
         _command = State(initialValue: definition.command)
         _workdir = State(initialValue: definition.workdir ?? "")
         _autoRestart = State(initialValue: definition.autoRestart)
+        _autoStart = State(initialValue: definition.autoStart)
     }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
@@ -45,6 +47,9 @@ struct CustomItemEditor: View {
             Toggle("退出后自动重启", isOn: $autoRestart)
                 .font(.system(size: 12))
                 .toggleStyle(.checkbox)
+            Toggle("应用启动时自动运行", isOn: $autoStart)
+                .font(.system(size: 12))
+                .toggleStyle(.checkbox)
 
             HStack(spacing: 8) {
                 Spacer()
@@ -55,6 +60,7 @@ struct CustomItemEditor: View {
                     saved.command = trimmedCommand
                     saved.workdir = trimmedWorkdir.isEmpty ? nil : trimmedWorkdir
                     saved.autoRestart = autoRestart
+                    saved.autoStart = autoStart
                     onSave(saved)
                 }
                 .keyboardShortcut(.defaultAction)

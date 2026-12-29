@@ -23,6 +23,7 @@ struct ServiceListView: View {
     @State private var filter: FilterKind = .all
     @State private var editor: ItemEditor?
     @AppStorage("autoRefreshOnOpen") private var autoRefreshOnOpen = true
+    @AppStorage("autoStartCustomOnLaunch") private var autoStartCustomOnLaunch = false
 
     private let panelWidth: CGFloat = 360
     private let rowHeight: CGFloat = 48
@@ -306,6 +307,9 @@ struct ServiceListView: View {
                     } catch {
                         model.errorMessage = "登录项设置失败:\(error.localizedDescription)"
                     }
+                }
+                Button(autoStartCustomOnLaunch ? "关闭启动时运行自定义服务" : "启动时运行自定义服务") {
+                    autoStartCustomOnLaunch.toggle()
                 }
                 Button(autoRefreshOnOpen ? "关闭打开时自动刷新" : "打开时自动刷新") {
                     autoRefreshOnOpen.toggle()
