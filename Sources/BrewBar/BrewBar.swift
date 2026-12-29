@@ -14,8 +14,13 @@ struct BrewBar: App {
     init() {
         // BrewBar 是纯菜单栏应用,用不到系统自动填充;
         // 关闭 AppKit 的 AutoFill 启发式,避免拉起多余的 "AutoFill (BrewBar)" helper 进程。
-        // 注册为默认值,用户仍可通过 UserDefaults 覆盖。
-        UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicControllerEnabled": false])
+        // macOS 26 (Tahoe) 起 helper 由 NSAutoFillHeuristicsEnabled 控制(SafariPlatformSupport.Helper),
+        // 旧版由 NSAutoFillHeuristicControllerEnabled 控制,两个键都注册以确保覆盖。
+        // 注册到 registration domain(不写盘),用户仍可通过 UserDefaults 显式覆盖。
+        UserDefaults.standard.register(defaults: [
+            "NSAutoFillHeuristicControllerEnabled": false,
+            "NSAutoFillHeuristicsEnabled": false,
+        ])
     }
 
     var body: some Scene {
