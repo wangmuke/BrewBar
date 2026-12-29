@@ -86,6 +86,18 @@ actor CustomCommandManager {
     /// 自动重启次数上限,超过后停止重启并记为错误,避免崩溃循环
     static let maxRelaunches = 5
 
+    /// 构建自定义命令的运行环境:在继承环境的基础上,把常见工具目录前置到 PATH,
+    /// 保证 Homebrew / 用户本地安装的工具(hugo、node 等)能被 env 解析到
+    static func commandEnvironment() -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        let home = NSHomeDirectory()
+        let extra = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:\(home)/.local/bin"
+        let current = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = extra + ":" + current
+        env["HOME"] = home
+        return env
+    }
+
     private(set) var definitions: [CustomItemDefinition] = []
     private var running: [String: Process] = [:]
     private var lastExitCode: [String: Int] = [:]
@@ -263,6 +275,9 @@ actor CustomCommandManager {
         // 经 /usr/bin/env 解析 PATH,命令行以参数数组传入,不经过 shell
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = argv
+        // GUI 应用经 launchd 启动时 PATH 只有系统默认目录,需补齐常见工具目录,
+        // 否则 env 找不到 hugo / node 等 Homebrew 安装的工具
+        process.environment = Self.commandEnvironment()
         if let workdir = definition.workdir, !workdir.isEmpty {
             process.currentDirectoryURL = URL(fileURLWithPath: workdir)
         }
