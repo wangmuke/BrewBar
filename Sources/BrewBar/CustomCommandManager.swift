@@ -66,6 +66,10 @@ actor CustomCommandManager {
     private var stoppedIntentionally: Set<String> = []
     private var relaunchCount: [String: Int] = [:]
     private var didLoad = false
+    /// 每个运行中进程的日志句柄,退出时关闭,避免文件描述符泄漏
+    private var logHandles: [String: FileHandle] = [:]
+    /// 日志轮转阈值:超过 10MB 时归档为 .log.1 并新开文件
+    static let logRotateThreshold = 10 * 1024 * 1024
 
     private let fileManager = FileManager.default
 
@@ -172,11 +176,10 @@ actor CustomCommandManager {
 
         ensureLogDir()
         let logURL = logURL(for: definition.name)
-        if !fileManager.fileExists(atPath: logURL.path) {
-            fileManager.createFile(atPath: logURL.path, contents: Data())
-        }
+        rotateLogIfNeeded(logURL)
         let handle = try FileHandle(forWritingTo: logURL)
         handle.seekToEndOfFile()
+        logHandles[definition.id] = handle
 
         let process = Process()
         // 经 /usr/bin/env 解析 PATH,命令行以参数数组传入,不经过 shell
@@ -221,6 +224,8 @@ actor CustomCommandManager {
     /// 进程退出:记录退出码;若开启自动重启且非手动停止,2 秒后重启(有次数上限)
     private func handleExit(_ id: String, exitCode: Int) {
         running[id] = nil
+        logHandles[id]?.closeFile()
+        logHandles[id] = nil
         if stoppedIntentionally.contains(id) {
             // 手动停止:不记错误码,状态回到已停止
             lastExitCode[id] = nil
@@ -239,5 +244,19 @@ actor CustomCommandManager {
                   let definition = definitions.first(where: { $0.id == id }) else { return }
             try? await start(definition)
         }
+    }
+
+    /// 日志超过阈值时轮转:旧的归档为 .log.1(覆盖上一次归档),新开空文件
+    private func rotateLogIfNeeded(_ url: URL) {
+        if !fileManager.fileExists(atPath: url.path) {
+            fileManager.createFile(atPath: url.path, contents: Data())
+            return
+        }
+        guard let size = (try? fileManager.attributesOfItem(atPath: url.path))?[.size] as? Int,
+              size > Self.logRotateThreshold else { return }
+        let rotated = url.appendingPathExtension("1")
+        try? fileManager.removeItem(at: rotated)
+        try? fileManager.moveItem(at: url, to: rotated)
+        fileManager.createFile(atPath: url.path, contents: Data())
     }
 }

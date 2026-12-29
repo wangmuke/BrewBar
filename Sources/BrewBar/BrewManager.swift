@@ -135,6 +135,14 @@ struct BrewManager: Sendable {
                 }
                 if process.isRunning {
                     process.terminate()
+                    // SIGTERM 被忽略时 3 秒后 SIGKILL,避免 waitUntilExit 永久挂起
+                    let killDeadline = Date().addingTimeInterval(3)
+                    while process.isRunning && Date() < killDeadline {
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+                    if process.isRunning {
+                        kill(process.processIdentifier, SIGKILL)
+                    }
                     process.waitUntilExit()
                     group.wait()
                     continuation.resume(throwing: BrewError.timedOut)
