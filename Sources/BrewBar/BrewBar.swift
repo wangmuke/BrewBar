@@ -1,9 +1,33 @@
+import AppKit
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Notifier.requestPermission()
     }
+}
+
+/// 菜单栏机架图标:自绘加粗横条的模板图(monochrome),
+/// 笔画与大小和相邻的实心菜单栏图标相当;SF Symbol server.rack 线条过细
+enum MenuBarIcon {
+    static let rack: NSImage = {
+        let width: CGFloat = 18
+        let barH: CGFloat = 3.5
+        let gap: CGFloat = 1.5
+        let total = 3 * barH + 2 * gap
+        let height = total + 1
+        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            NSColor.black.setFill()
+            let y0 = (height - total) / 2
+            for i in 0..<3 {
+                let rect = CGRect(x: 0, y: y0 + CGFloat(i) * (barH + gap), width: width, height: barH)
+                NSBezierPath(roundedRect: rect, xRadius: 1.2, yRadius: 1.2).fill()
+            }
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }()
 }
 
 @main
@@ -27,7 +51,11 @@ struct BrewBar: App {
         MenuBarExtra {
             ServiceListView(model: model)
         } label: {
-            Image(systemName: model.menuBarSymbolName)
+            if model.brewMissing || model.hasError {
+                Image(systemName: "exclamationmark.triangle.fill")
+            } else {
+                Image(nsImage: MenuBarIcon.rack)
+            }
         }
         .menuBarExtraStyle(.window)
     }
