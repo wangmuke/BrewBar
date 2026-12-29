@@ -21,18 +21,18 @@ def main(out_dir: str) -> None:
     # macOS 风格圆角底
     d.rounded_rectangle([0, 0, SIZE - 1, SIZE - 1], radius=224, fill=BG)
 
-    bar_w, bar_h, gap = 560, 128, 52
+    bar_w, bar_h, gap = 560, 166, 52
     total_h = 3 * bar_h + 2 * gap
     x0 = (SIZE - bar_w) // 2
     y0 = (SIZE - total_h) // 2
-    dot_r = 30
+    dot_r = 36
     dot_inset = 64
 
     # 三条机架横条,左侧状态点:两绿一灰,表示"服务在运行"
     dot_colors = [GREEN, GREEN, GRAY]
     for i, color in enumerate(dot_colors):
         y = y0 + i * (bar_h + gap)
-        d.rounded_rectangle([x0, y, x0 + bar_w, y + bar_h], radius=25, fill=BAR)
+        d.rounded_rectangle([x0, y, x0 + bar_w, y + bar_h], radius=30, fill=BAR)
         cx, cy = x0 + dot_inset, y + bar_h // 2
         d.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=color)
 
