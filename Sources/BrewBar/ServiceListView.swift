@@ -15,18 +15,18 @@ struct ItemEditor: Identifiable {
     var id: String { definition.id }
 }
 
-/// 菜单栏下拉面板:头部 + 搜索筛选 + 启动项列表 + 底部工具栏
+/// 菜单栏下拉面板:顶部栏 + 搜索筛选 + 分组卡片列表 + 底部动作栏
 struct ServiceListView: View {
     @StateObject var model: ServicesModel
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var searchText = ""
     @State private var filter: FilterKind = .all
     @State private var editor: ItemEditor?
+    @State private var showSettings = false
     @AppStorage("autoRefreshOnOpen") private var autoRefreshOnOpen = true
     @AppStorage("autoStartCustomOnLaunch") private var autoStartCustomOnLaunch = true
 
     private let panelWidth: CGFloat = 360
-    private let rowHeight: CGFloat = 48
     private let listMaxHeight: CGFloat = 520
 
     var body: some View {
@@ -36,12 +36,12 @@ struct ServiceListView: View {
             if let errorMessage = model.errorMessage, !model.items.isEmpty {
                 errorBanner(errorMessage)
             }
-            Divider()
             content
             Divider()
             footer
         }
         .frame(width: panelWidth)
+        .animation(.easeInOut(duration: 0.2), value: showSettings)
         .task {
             launchAtLogin = LoginItem.isEnabled
             model.beginSession()
@@ -54,41 +54,66 @@ struct ServiceListView: View {
         )
     }
 
-    // MARK: 头部
+    // MARK: 顶部栏
 
     private var header: some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("启动项")
-                    .font(.system(size: 13, weight: .semibold))
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
+            Text("BrewBar")
+                .font(.system(size: 15, weight: .semibold))
+            Text(appVersion)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
             Spacer()
+            statusPill
             Button {
-                Task { await model.refresh() }
+                showSettings.toggle()
             } label: {
-                if model.isLoading || model.isBatchBusy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12))
-                }
+                Image(systemName: "gearshape")
+                    .font(.system(size: 12))
+                    .foregroundStyle(showSettings ? Color.accentColor : Color.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        Circle().fill(Color.primary.opacity(showSettings ? 0.1 : 0.05))
+                    )
             }
-            .buttonStyle(.borderless)
-            .help("刷新状态")
-            .disabled(model.isLoading || model.isBatchBusy)
+            .buttonStyle(.plain)
+            .help("设置")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
 
-    private var subtitle: String {
-        if model.brewMissing && model.items.isEmpty { return "未找到 Homebrew" }
-        if model.isLoading && model.items.isEmpty { return "正在读取…" }
-        return "\(model.items.count) 个启动项 · \(model.runningCount) 个运行中"
+    private var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
     }
+
+    /// 状态胶囊:错误红 / 运行中绿 / 其余灰
+    private var statusPill: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(pillColor)
+                .frame(width: 6, height: 6)
+            Text(pillText)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(pillColor)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(pillColor.opacity(0.12)))
+    }
+
+    private var pillColor: Color {
+        if model.hasError { return UI.accentRed }
+        if model.runningCount > 0 { return UI.accentGreen }
+        return Color.secondary
+    }
+
+    private var pillText: String {
+        if model.hasError { return "\(errorCount) 错误" }
+        return "\(model.runningCount) 运行中"
+    }
+
+    private var errorCount: Int { model.items.filter { $0.isError }.count }
 
     // MARK: 搜索与筛选
 
@@ -113,20 +138,40 @@ struct ServiceListView: View {
                     .help("清除搜索")
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Color.primary.opacity(0.05)))
+            .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
 
-            Picker("筛选", selection: $filter) {
+            HStack(spacing: 6) {
                 ForEach(FilterKind.allCases) { kind in
-                    Text(kind.rawValue).tag(kind)
+                    chip(kind)
                 }
+                Spacer()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+    }
+
+    private func chip(_ kind: FilterKind) -> some View {
+        Button {
+            filter = kind
+        } label: {
+            Text(kind.rawValue)
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(
+                        filter == kind
+                            ? Color.accentColor.opacity(0.15)
+                            : Color.primary.opacity(0.05)
+                    )
+                )
+                .foregroundStyle(filter == kind ? Color.accentColor : Color.secondary)
+        }
+        .buttonStyle(.plain)
     }
 
     /// 搜索 + 筛选后的可见启动项
@@ -142,6 +187,27 @@ struct ServiceListView: View {
             }
             return matchesSearch && matchesFilter
         }
+    }
+
+    // MARK: 分组
+
+    private var pinnedItems: [ManagedItem] {
+        visibleItems.filter { model.pinnedIDs.contains($0.id) }
+    }
+    private var brewItems: [ManagedItem] {
+        visibleItems.filter { $0.source == .brew && !model.pinnedIDs.contains($0.id) }
+    }
+    private var customItems: [ManagedItem] {
+        visibleItems.filter { $0.source == .custom && !model.pinnedIDs.contains($0.id) }
+    }
+
+    /// 非空分组:已固定 > Homebrew > 自定义
+    private var sections: [(title: String, items: [ManagedItem])] {
+        var result: [(String, [ManagedItem])] = []
+        if !pinnedItems.isEmpty { result.append(("已固定", pinnedItems)) }
+        if !brewItems.isEmpty { result.append(("Homebrew", brewItems)) }
+        if !customItems.isEmpty { result.append(("自定义", customItems)) }
+        return result
     }
 
     // MARK: 内容区
@@ -166,6 +232,8 @@ struct ServiceListView: View {
                 },
                 onCancel: { editor = nil }
             )
+        } else if showSettings {
+            settingsView
         } else if model.isLoading && model.items.isEmpty {
             VStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -181,20 +249,47 @@ struct ServiceListView: View {
             statePanel(
                 icon: "exclamationmark.triangle",
                 title: "未找到 Homebrew",
-                hint: "brew 服务不可用,仍可在右下角添加自定义启动项"
+                hint: "brew 服务不可用,仍可在底部添加自定义启动项"
             )
         } else if model.items.isEmpty {
             statePanel(
                 icon: "shippingbox",
                 title: "暂无启动项",
-                hint: "安装带服务的公式后(如 redis、nginx)会自动出现,也可点右下角 + 添加自定义命令"
+                hint: "安装带服务的公式后(如 redis、nginx)会自动出现,也可点底部 + 添加自定义命令"
             )
         } else if visibleItems.isEmpty {
             statePanel(icon: "magnifyingglass", title: "无匹配启动项", hint: "调整搜索或筛选条件")
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(visibleItems) { item in
+                VStack(spacing: 12) {
+                    ForEach(sections, id: \.title) { section in
+                        sectionView(section.title, section.items)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .frame(height: listHeight)
+        }
+    }
+
+    /// 一个分组:灰色标题 + 计数 + 圆角卡片内的行
+    private func sectionView(_ title: String, _ items: [ManagedItem]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(items.count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 4)
+
+            Card {
+                VStack(spacing: 0) {
+                    ForEach(items) { item in
                         ServiceRow(
                             item: item,
                             isBusy: model.busyItemID == item.id,
@@ -219,22 +314,32 @@ struct ServiceListView: View {
                                 confirmDelete(item)
                             }
                         )
-                        if item != visibleItems.last {
+                        if item != items.last {
                             Divider()
+                                .padding(.leading, 12)
+                                .padding(.trailing, 12)
+                                .opacity(0.5)
                         }
                     }
                 }
             }
-            .frame(height: listHeight)
         }
     }
 
-    /// 列表高度随可见启动项数量精确撑开,超出上限才出现滚动条
+    /// 列表高度随分组数量撑开,超出上限才出现滚动条
     private var listHeight: CGFloat {
-        let count = visibleItems.count
-        guard count > 0 else { return 140 }
-        let contentHeight = CGFloat(count) * rowHeight + CGFloat(count - 1)
-        return min(contentHeight, listMaxHeight)
+        let secs = sections
+        guard !secs.isEmpty else { return 140 }
+        var h: CGFloat = 0
+        for (index, section) in secs.enumerated() {
+            h += 20 // 分组标题
+            h += 6 // 标题与卡片间距
+            h += CGFloat(section.items.count) * UI.rowHeight
+            h += CGFloat(max(0, section.items.count - 1)) // 行内分隔线
+            h += 8 // 卡片底部留白
+            if index < secs.count - 1 { h += 12 } // 分组间距
+        }
+        return min(h + 8, listMaxHeight)
     }
 
     private func statePanel(icon: String, title: String, hint: String) -> some View {
@@ -272,69 +377,103 @@ struct ServiceListView: View {
                 .buttonStyle(.borderless)
                 .help("关闭")
             }
-            .foregroundStyle(.red.opacity(0.9))
+            .foregroundStyle(UI.accentRed.opacity(0.9))
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             Divider()
         }
     }
 
-    // MARK: 底部
+    // MARK: 设置
+
+    private var settingsView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                groupLabel("常规")
+                Card {
+                    VStack(spacing: 0) {
+                        switchRow("开机自动启动", launchAtLoginBinding)
+                        hairDivider
+                        switchRow("启动时运行自定义服务", $autoStartCustomOnLaunch)
+                        hairDivider
+                        switchRow("打开时自动刷新", $autoRefreshOnOpen)
+                    }
+                }
+
+                groupLabel("批量操作")
+                HStack(spacing: 8) {
+                    ActionTile(icon: "play.fill", label: "启动全部", tint: UI.accentGreen) { batch(.start) }
+                    ActionTile(icon: "stop.fill", label: "停止全部", tint: UI.accentRed) { batch(.stop) }
+                }
+
+                Button {
+                    showSettings = false
+                } label: {
+                    Text("完成")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .frame(height: listMaxHeight)
+    }
+
+    private func groupLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+    }
+
+    private var hairDivider: some View {
+        Divider()
+            .padding(.leading, 12)
+            .padding(.trailing, 12)
+            .opacity(0.5)
+    }
+
+    private func switchRow(_ label: String, _ binding: Binding<Bool>) -> some View {
+        Toggle(label, isOn: binding)
+            .toggleStyle(.switch)
+            .font(.system(size: 12))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+    }
+
+    /// 开机自启需调用 LoginItem,用自定义 Binding 包装
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { launchAtLogin },
+            set: { value in
+                do {
+                    try LoginItem.setEnabled(value)
+                    launchAtLogin = LoginItem.isEnabled
+                } catch {
+                    model.errorMessage = "登录项设置失败:\(error.localizedDescription)"
+                }
+            }
+        )
+    }
+
+    // MARK: 底部动作栏
 
     private var footer: some View {
-        HStack(spacing: 12) {
-            Text("\(model.items.count) 个启动项")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button {
+        HStack(spacing: 8) {
+            ActionTile(icon: "plus", label: "添加", tint: UI.accentBlue) {
                 editor = ItemEditor(
                     definition: CustomItemDefinition(id: UUID().uuidString, name: "", command: "", workdir: nil, autoRestart: false),
                     isAdding: true
                 )
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12))
             }
-            .buttonStyle(.borderless)
-            .help("添加自定义启动项")
-
-            Menu {
-                Button(launchAtLogin ? "关闭自动启动" : "开机自动启动") {
-                    do {
-                        try LoginItem.setEnabled(!launchAtLogin)
-                        launchAtLogin = LoginItem.isEnabled
-                    } catch {
-                        model.errorMessage = "登录项设置失败:\(error.localizedDescription)"
-                    }
-                }
-                Button(autoStartCustomOnLaunch ? "关闭启动时运行自定义服务" : "启动时运行自定义服务") {
-                    autoStartCustomOnLaunch.toggle()
-                }
-                Button(autoRefreshOnOpen ? "关闭打开时自动刷新" : "打开时自动刷新") {
-                    autoRefreshOnOpen.toggle()
-                }
-                Divider()
-                Button("启动全部(当前筛选)") { batch(.start) }
-                Button("停止全部(当前筛选)") { batch(.stop) }
-                    .disabled(visibleItems.isEmpty)
-                Divider()
-                Button("退出") {
-                    NSApplication.shared.terminate(nil)
-                }
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 12))
+            ActionTile(icon: "gearshape", label: "设置", tint: showSettings ? Color.accentColor : Color.secondary) {
+                showSettings.toggle()
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("设置")
-
-            Button("退出") {
+            ActionTile(icon: "power", label: "退出", tint: UI.accentRed) {
                 NSApplication.shared.terminate(nil)
             }
-            .buttonStyle(.borderless)
-            .font(.system(size: 11))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

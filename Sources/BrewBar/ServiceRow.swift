@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 单个启动项行:状态点 + 名称 + 说明 + 主操作按钮;更多操作在右键菜单
+/// 单个启动项行:状态点 + 名称 + 说明 + 主操作按钮;圆角悬停,运行中呼吸动效
 struct ServiceRow: View {
     let item: ManagedItem
     let isBusy: Bool
@@ -12,23 +12,17 @@ struct ServiceRow: View {
     let onDelete: () -> Void
     @State private var isHovering = false
     @State private var isPrimaryHovering = false
+    @State private var pulse = false
 
     var body: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 8, height: 8)
+            statusDot
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if isPinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                    }
-                    if item.source == .custom {
-                        Image(systemName: "terminal")
-                            .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                     }
                     Text(item.name)
@@ -58,9 +52,12 @@ struct ServiceRow: View {
                 primaryButton
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 48)
-        .background(isHovering ? Color.primary.opacity(0.05) : Color.clear)
+        .padding(.horizontal, 12)
+        .frame(height: UI.rowHeight)
+        .background(
+            isHovering ? Color.primary.opacity(0.06) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 8)
+        )
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         .contextMenu {
@@ -77,16 +74,34 @@ struct ServiceRow: View {
                 Button("删除", role: .destructive) { onDelete() }
             }
         }
+        .onAppear {
+            // 运行中状态点呼吸动效,增强"活着"的反馈
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+                pulse = true
+            }
+        }
     }
 
-    /// 唯一的主操作按钮:32×32 圆角命中区域,悬停有背景反馈
+    /// 状态点:运行中绿色呼吸,错误红色,其余灰色
+    private var statusDot: some View {
+        Circle()
+            .fill(statusColor)
+            .frame(width: 10, height: 10)
+            .opacity(item.isRunning ? (pulse ? 1.0 : 0.6) : 1.0)
+            .shadow(
+                color: item.isRunning ? statusColor.opacity(0.5) : .clear,
+                radius: 3
+            )
+    }
+
+    /// 主操作按钮:32×32 圆角,停止红 / 启动绿,悬停有背景反馈
     private var primaryButton: some View {
         Button {
             onAction(item.isRunning ? .stop : .start)
         } label: {
             Image(systemName: item.isRunning ? "stop.fill" : "play.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(item.isRunning ? Color.red.opacity(0.85) : Color.green.opacity(0.85))
+                .foregroundStyle(item.isRunning ? UI.accentRed.opacity(0.85) : UI.accentGreen.opacity(0.85))
                 .frame(width: 32, height: 32)
                 .background(
                     isPrimaryHovering ? Color.primary.opacity(0.08) : Color.clear,
@@ -100,8 +115,8 @@ struct ServiceRow: View {
 
     private var statusColor: Color {
         switch item.status {
-        case .running: return .green
-        case .error: return .red
+        case .running: return UI.accentGreen
+        case .error: return UI.accentRed
         default: return Color.secondary.opacity(0.6)
         }
     }
